@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f6f7f8;
+  --foreground: #0f172a;
+}
+
+@layer base {
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: hidden;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+}
+
+@keyframes quotePulse {
+  0% {
+    background-color: #fde68a;
+  }
+  50% {
+    background-color: #fcd34d;
+  }
+  100% {
+    background-color: #fde68a;
+  }
+}
+
+.quote-highlight {
+  background-color: #fde68a;
+  color: #0f172a;
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.2rem;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+  animation: quotePulse 1.1s ease-out 1;
+}
