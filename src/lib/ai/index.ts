@@ -7,7 +7,7 @@ import { buildSystemPrompt, buildUserPrompt } from "./prompt";
 import { buildManualChecklistBrief, enforceAnalysisRules } from "./rules";
 
 export const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
-export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 export const ANALYZE_TIMEOUT_MS = 30_000;
 
 export interface GenerateJsonParams {
