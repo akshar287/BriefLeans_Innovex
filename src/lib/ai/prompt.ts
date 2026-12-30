@@ -53,7 +53,31 @@ export function buildSystemPrompt(projectType: ProjectType): string {
     "- Always set `done: false`.",
     "",
     "OUTPUT FORMAT:",
-    "- Return ONLY valid JSON matching the required schema.",
+    "- Return ONLY valid JSON matching this exact structure (no markdown fences, no commentary):",
+    JSON.stringify({
+      projectTitle: "string (short plain-English title)",
+      projectType,
+      items: [
+        {
+          id: "string (unique id, e.g. goal-1)",
+          slot: "string (exact checklist slot key)",
+          title: "string (plain-English title)",
+          value: "string (plain-English summary)",
+          status: "confirmed | unclear | missing | conflicting",
+          quotes: ["exact verbatim substring from original client request"],
+          question: "string (one plain polite English question) or null if confirmed",
+          priority: "blocking | important | optional",
+        },
+      ],
+      deliverables: [
+        {
+          id: "string (unique id, e.g. del-1)",
+          title: "string (plain-English deliverable title)",
+          itemIds: ["matching item id"],
+          done: false,
+        },
+      ],
+    }),
     `- Set \`projectType\` to "${projectType}".`,
     "- Never include `confirmedByUser` or fabricate quotes.",
   ].join("\n");

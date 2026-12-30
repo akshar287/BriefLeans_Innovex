@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
 import {
   BriefSchema,
   type Brief,
@@ -6,9 +5,9 @@ import {
 } from "../shared/types";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt";
 import { buildManualChecklistBrief, enforceAnalysisRules } from "./rules";
-import { BRIEF_RESPONSE_SCHEMA } from "./schema";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
+export const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
 export const ANALYZE_TIMEOUT_MS = 30_000;
 
 export interface GenerateJsonParams {
@@ -28,6 +27,15 @@ export interface AnalyzeOptions {
   model?: string;
   timeoutMs?: number;
   generateJson?: GenerateJsonFn;
+  fetchImpl?: typeof fetch;
+}
+
+interface GroqChatCompletionResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
 }
 
 function createTimeoutError(timeoutMs: number): Error {
@@ -43,6 +51,10 @@ function createRateLimitError(): Error {
   ) as Error & { status?: number };
   error.status = 429;
   return error;
+}
+
+function createConfigError(message: string): Error {
+  return new Error(message);
 }
 
 function extractStatusCode(error: unknown): number | undefined {
@@ -88,11 +100,15 @@ function mapProviderError(
     }
 
     if (
-      msg.includes("gemini_api_key") ||
+      status === 401 ||
+      status === 403 ||
+      msg.includes("groq_api_key") ||
       msg.includes("api_key") ||
       msg.includes("api key")
     ) {
-      return new Error("Missing or invalid GEMINI_API_KEY configuration.");
+      return createConfigError(
+        "Missing or invalid GROQ_API_KEY configuration."
+      );
     }
   }
 
@@ -111,7 +127,7 @@ function sanitizeCandidate(
   }
 
   const record = parsedJson as Record<string, unknown>;
-  const rawItems = Array.isArray(record.items) ? record.items : record.items;
+  const rawItems = record.items;
   const sanitizedItems = Array.isArray(rawItems)
     ? rawItems.map((item) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -162,42 +178,58 @@ function parseAndValidateBrief(
   });
 }
 
-function createGeminiGenerator(apiKey: string): GenerateJsonFn {
-  const ai = new GoogleGenAI({ apiKey });
-
-  return async ({
-    model,
-    systemInstruction,
-    userPrompt,
-    abortSignal,
-    timeoutMs,
-  }) => {
-    const response = await ai.models.generateContent({
-      model,
-      contents: userPrompt,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: BRIEF_RESPONSE_SCHEMA,
-        temperature: 0.1,
-        abortSignal,
-        httpOptions: {
-          timeout: timeoutMs,
-        },
+function createGroqGenerator(
+  apiKey: string,
+  fetchImpl: typeof fetch
+): GenerateJsonFn {
+  return async ({ model, systemInstruction, userPrompt, abortSignal }) => {
+    const response = await fetchImpl(GROQ_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemInstruction },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+      signal: abortSignal,
     });
 
-    return response.text;
+    if (!response.ok) {
+      if (response.status === 429) {
+        throw createRateLimitError();
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw createConfigError(
+          "Missing or invalid GROQ_API_KEY configuration."
+        );
+      }
+      const err = new Error(
+        "The AI provider returned an unexpected error status."
+      ) as Error & { status?: number };
+      err.status = response.status;
+      throw err;
+    }
+
+    const payload = (await response.json()) as GroqChatCompletionResponse;
+    const content = payload.choices?.[0]?.message?.content;
+    return typeof content === "string" ? content : undefined;
   };
 }
 
 /**
- * Analyzes an untrusted client request using Gemini with structured JSON output.
- * Exposed with optional `options` for unit testing; callers such as
- * `POST /api/analyze` call `analyzeRequest(request, projectType)`.
+ * Analyzes an untrusted client request using Groq's Chat Completions API
+ * with JSON object output. Exposed with optional `options` for unit testing;
+ * callers such as `POST /api/analyze` call `analyzeRequest(request, projectType)`.
  *
  * Security notes:
- * - Server-only (reads `GEMINI_API_KEY` from `process.env`).
+ * - Server-only (reads `GROQ_API_KEY` from `process.env`).
  * - Never logs client request text or credentials.
  * - Always copies `originalRequest` directly from user input.
  */
@@ -206,21 +238,23 @@ export async function analyzeRequest(
   projectType: ProjectType,
   options: AnalyzeOptions = {}
 ): Promise<Brief> {
-  const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
+  const apiKey = (options.apiKey ?? process.env.GROQ_API_KEY ?? "").trim();
+  const fetchImpl = options.fetchImpl ?? fetch;
+
   const generateJson =
     options.generateJson ??
     (() => {
       if (!apiKey) {
-        throw new Error(
-          "GEMINI_API_KEY is not configured. Please set it in your environment."
+        throw createConfigError(
+          "GROQ_API_KEY is not configured. Please set it in your environment."
         );
       }
-      return createGeminiGenerator(apiKey);
+      return createGroqGenerator(apiKey, fetchImpl);
     })();
 
   const model =
-    (options.model ?? process.env.GEMINI_MODEL ?? "").trim() ||
-    DEFAULT_GEMINI_MODEL;
+    (options.model ?? process.env.GROQ_MODEL ?? "").trim() ||
+    DEFAULT_GROQ_MODEL;
   const timeoutMs = options.timeoutMs ?? ANALYZE_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
 

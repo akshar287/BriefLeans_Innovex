@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHECKLISTS } from "./checklists";
-import { analyzeRequest, type GenerateJsonParams } from "./index";
+import {
+  analyzeRequest,
+  DEFAULT_GROQ_MODEL,
+  GROQ_API_URL,
+  type GenerateJsonParams,
+} from "./index";
 
 function validModelPayload(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -31,19 +36,84 @@ function validModelPayload(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("analyzeRequest", () => {
-  it("throws a GEMINI_API_KEY error when no API key is configured", async () => {
-    const prevKey = process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
+  it("throws a GROQ_API_KEY error when no API key is configured", async () => {
+    const prevKey = process.env.GROQ_API_KEY;
+    delete process.env.GROQ_API_KEY;
 
     try {
       await expect(
         analyzeRequest("We need a website to sell cakes online.", "Website")
-      ).rejects.toThrow(/GEMINI_API_KEY/);
+      ).rejects.toThrow(/GROQ_API_KEY/);
     } finally {
       if (prevKey !== undefined) {
-        process.env.GEMINI_API_KEY = prevKey;
+        process.env.GROQ_API_KEY = prevKey;
       }
     }
+  });
+
+  it("calls the Groq Chat Completions endpoint with JSON object mode and Bearer auth", async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: validModelPayload() } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const request = "We need a website to sell cakes online.";
+    const brief = await analyzeRequest(request, "Website", {
+      apiKey: "gsk_test_key",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(GROQ_API_URL);
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+      "Bearer gsk_test_key"
+    );
+    const body = JSON.parse(String(init?.body)) as {
+      model: string;
+      response_format: { type: string };
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(body.model).toBe(DEFAULT_GROQ_MODEL);
+    expect(body.response_format).toEqual({ type: "json_object" });
+    expect(body.messages[0]?.role).toBe("system");
+    expect(body.messages[1]?.role).toBe("user");
+    expect(brief.originalRequest).toBe(request);
+    expect(brief.items).toHaveLength(CHECKLISTS.Website.length);
+  });
+
+  it("maps HTTP 401 from Groq to a GROQ_API_KEY config error", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response("Unauthorized", { status: 401 })
+    );
+
+    await expect(
+      analyzeRequest("We need a website to sell cakes online.", "Website", {
+        apiKey: "bad_key",
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      })
+    ).rejects.toThrow(/GROQ_API_KEY/);
+  });
+
+  it("maps HTTP 429 from Groq to a rate limit error", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response("Too Many Requests", { status: 429 })
+    );
+
+    await expect(
+      analyzeRequest("We need a website to sell cakes online.", "Website", {
+        apiKey: "gsk_test_key",
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      })
+    ).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringMatching(/rate limit/i),
+    });
   });
 
   it("retries once on invalid JSON and succeeds on the second attempt", async () => {

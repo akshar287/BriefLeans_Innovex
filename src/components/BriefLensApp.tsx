@@ -436,7 +436,7 @@ export function BriefLensApp() {
               aria-hidden="true"
             />
             <span>
-              Do not paste passwords or private data. Text is sent to Google&apos;s Gemini API.
+              Do not paste passwords or private data. Text is sent to Groq&apos;s API.
             </span>
           </p>
 
