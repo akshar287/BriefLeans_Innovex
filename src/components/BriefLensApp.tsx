@@ -150,8 +150,17 @@ export function BriefLensApp() {
     }
   }
 
-  async function handleAnalyze() {
-    if (!canSubmit) return;
+  async function handleAnalyze(
+    overrideText?: string,
+    overrideProjectType?: ProjectType
+  ) {
+    const textToAnalyze = overrideText ?? requestText;
+    const typeToAnalyze = overrideProjectType ?? projectType;
+    const trimmed = textToAnalyze.trim();
+    const validInput =
+      trimmed.length >= REQUEST_MIN_LENGTH &&
+      textToAnalyze.length <= REQUEST_MAX_LENGTH;
+    if (!validInput || isLoading) return;
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -166,7 +175,7 @@ export function BriefLensApp() {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request: requestText, projectType }),
+        body: JSON.stringify({ request: textToAnalyze, projectType: typeToAnalyze }),
         signal: controller.signal,
       });
 
@@ -196,7 +205,7 @@ export function BriefLensApp() {
 
       const cleaned = recalculateBriefAfterEdit({
         ...parsed.data.brief,
-        originalRequest: requestText,
+        originalRequest: textToAnalyze,
       });
 
       setBrief(cleaned);
@@ -223,38 +232,20 @@ export function BriefLensApp() {
   }
 
   function handleLoadExample(example: SavedExample) {
-    abortRef.current?.abort();
-    setIsLoading(false);
+    if (isLoading) return;
+
+    const nextRequest = example.brief.originalRequest;
+    const nextProjectType = example.brief.projectType;
+
+    setRequestText(nextRequest);
+    setProjectType(nextProjectType);
+    setBrief(null);
+    setSource(null);
     setError(null);
     setWarning(null);
     setActiveItemId(null);
 
-    const cloned: Brief = {
-      ...example.brief,
-      items: example.brief.items.map((item) => ({
-        ...item,
-        quotes: [...item.quotes],
-      })),
-      deliverables: example.brief.deliverables.map((del) => ({
-        ...del,
-        itemIds: [...del.itemIds],
-      })),
-    };
-
-    setRequestText(cloned.originalRequest);
-    setProjectType(cloned.projectType);
-    setBrief(cloned);
-    setSource("saved-example");
-    setIncludeAllQuestions(false);
-    setQuestionsEditedManually(false);
-    setQuestionsMessage(regenerateQuestions(cloned, false));
-
-    setTimeout(() => {
-      resultHeadingRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    }, 60);
+    void handleAnalyze(nextRequest, nextProjectType);
   }
 
   function handleUpdateItem(updated: Item) {
@@ -475,7 +466,7 @@ export function BriefLensApp() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <button
                 type="button"
-                onClick={handleAnalyze}
+                onClick={() => void handleAnalyze()}
                 disabled={!canSubmit}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
               >
@@ -513,7 +504,7 @@ export function BriefLensApp() {
           {/* Try an example */}
           <div className="mt-5 border-t border-slate-100 pt-4">
             <p className="mb-2 text-xs font-semibold text-slate-600">
-              Try an example (works instantly without the API)
+              Try an example (uses the API)
             </p>
             <div className="flex flex-wrap gap-2">
               {SAVED_EXAMPLES.map((example) => (
@@ -521,7 +512,8 @@ export function BriefLensApp() {
                   key={example.id}
                   type="button"
                   onClick={() => handleLoadExample(example)}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-xs font-medium text-slate-800 transition hover:border-teal-400 hover:bg-teal-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-xs font-medium text-slate-800 transition hover:border-teal-400 hover:bg-teal-50/50 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                 >
                   <span className="font-semibold text-slate-900">
                     {example.label}
@@ -549,7 +541,7 @@ export function BriefLensApp() {
               </div>
               <button
                 type="button"
-                onClick={handleAnalyze}
+                onClick={() => void handleAnalyze()}
                 disabled={!canSubmit}
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
               >

@@ -216,7 +216,7 @@ export async function POST(request: Request): Promise<Response> {
         return NextResponse.json(
           {
             error:
-              "The AI service is not configured yet. You can still try a saved example.",
+              "The AI service is not configured yet. Please set GROQ_API_KEY and try again.",
             code: "CONFIG_ERROR",
           },
           { status: 503, headers: { "Cache-Control": "no-store" } }
