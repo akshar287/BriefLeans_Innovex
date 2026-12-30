@@ -116,11 +116,11 @@ async function main(): Promise<void> {
   loadEnvFile(path.join(rootDir, ".env.local"));
   loadEnvFile(path.join(rootDir, ".env"));
 
-  const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
+  const apiKey = (process.env.GROQ_API_KEY ?? "").trim();
   const isPlaceholder = !apiKey || /^(your_|placeholder|changeme|example)/i.test(apiKey);
   if (isPlaceholder) {
     console.error(
-      "GEMINI_API_KEY is missing or still set to the placeholder value. Set GEMINI_API_KEY in .env.local or your shell before running samples:run."
+      "GROQ_API_KEY is missing or still set to the placeholder value. Set GROQ_API_KEY in .env.local or your shell before running samples:run."
     );
     process.exit(1);
   }
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
   const samplesPath = path.join(rootDir, "samples", "requests.json");
   const samples = JSON.parse(readFileSync(samplesPath, "utf8")) as SampleRequest[];
 
-  console.log(`Running ${samples.length} BriefLens evaluation samples against Gemini...`);
+  console.log(`Running ${samples.length} BriefLens evaluation samples against Groq...`);
   let passCount = 0;
   let failCount = 0;
 
